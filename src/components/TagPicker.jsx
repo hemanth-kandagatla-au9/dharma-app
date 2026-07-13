@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { getTags, addTag, deleteTag } from "../lib/api";
+import { ConfirmDialog } from "./ui.jsx";
 import { TAG_NAME_MAX } from "./Shared.jsx";
 
 export default function TagPicker({ space, scopeId, selected, onToggle }) {
@@ -8,6 +9,7 @@ export default function TagPicker({ space, scopeId, selected, onToggle }) {
   const [adding, setAdding] = useState(false);
   const [newName, setNewName] = useState("");
   const [busy, setBusy] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(null); // tag | null
 
   async function load() {
     setTags(await getTags(space, scopeId));
@@ -32,16 +34,16 @@ export default function TagPicker({ space, scopeId, selected, onToggle }) {
   }
 
   async function removeTag(id) {
-    if (!window.confirm("Delete this tag? It's removed from anything tagged with it.")) return;
     await deleteTag(id);
     setTags((prev) => prev.filter((t) => t.id !== id));
     onToggle(id, false);
+    setConfirmDelete(null);
   }
 
   return (
     <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
       {tags.map((t) => (
-        <Chip key={t.id} label={t.name} active={selected.has(t.id)} onClick={() => onToggle(t.id, !selected.has(t.id))} onDelete={() => removeTag(t.id)} />
+        <Chip key={t.id} label={t.name} active={selected.has(t.id)} onClick={() => onToggle(t.id, !selected.has(t.id))} onDelete={() => setConfirmDelete(t)} />
       ))}
       {!adding ? (
         <Chip label="+ New" dashed onClick={() => setAdding(true)} />
@@ -51,6 +53,15 @@ export default function TagPicker({ space, scopeId, selected, onToggle }) {
           <button className="btn-primary" style={{ padding: "6px 10px" }} disabled={busy || !newName.trim()} onClick={createTag}>Add</button>
           <button className="btn-outline" style={{ padding: "6px 10px" }} onClick={() => setAdding(false)}>Cancel</button>
         </span>
+      )}
+      {confirmDelete && (
+        <ConfirmDialog
+          title={`Delete "${confirmDelete.name}"?`}
+          body="The tag is removed from every vow that carries it."
+          confirmLabel="Delete tag"
+          onConfirm={() => removeTag(confirmDelete.id)}
+          onCancel={() => setConfirmDelete(null)}
+        />
       )}
     </div>
   );

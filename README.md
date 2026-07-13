@@ -1,103 +1,68 @@
 # Dharma Charter
 
-A personal + shared dharma tracker: private rules only you see, shared household
-rules that need everyone's ratification, daily check-ins, streaks, and a private
-reflection journal for lapses.
+A small React + Vite web app for managing personal and shared "dharmas" (write-once vows) and tracking recurring spiritual practices within individuals and households.
 
-This guide assumes zero prior experience with hosting. Follow it top to bottom.
+**What it does**
 
----
+- Personal and shared spaces: create private dharmas/practices or propose shared ones for a household.
+- Authentication and profiles (email/password, Google OAuth, magic link).
+- Create/join households via invite codes and manage household members.
+- Dharmas: propose, ratify (shared dharmas require ratification), and view creator/ratifications.
+- Practices: add personal or shared practices, set goals (weekly targets, mala length), mark check-ins, report lapses, and invoke a 30-day "grace" once per practice.
+- Journal: add reflections tied to practice check-ins.
 
-## 1. Create your backend (Supabase) — 10 minutes
+**Tech stack**
 
-1. Go to https://supabase.com → **Start your project** → sign up (free tier is enough).
-2. Click **New project**. Pick any name (e.g. "dharma-charter"), set a database
-   password (save it somewhere), pick the region closest to you.
-3. Wait ~2 minutes for it to provision.
-4. In the left sidebar, click **SQL Editor** → **New query**.
-5. Open `schema.sql` from this project, copy its entire contents, paste into the
-   editor, and click **Run**. This creates all the tables and security rules.
-6. In the left sidebar, click **Project Settings → API**.
-   - Copy the **Project URL** — this is `VITE_SUPABASE_URL`
-   - Copy the **anon public** key — this is `VITE_SUPABASE_ANON_KEY`
+- Framework: React 18
+- Bundler / dev server: Vite
+- Backend / Auth / DB: Supabase (via `@supabase/supabase-js`)
+- UI/Icon: `lucide-react`
+- QR code support: `qrcode.react`
+- PWA support: `vite-plugin-pwa`
 
-### Turn on Google sign-in (optional but you asked for it)
-1. In Supabase: **Authentication → Providers → Google** → toggle it on.
-2. You'll need a Google OAuth Client ID/Secret — Supabase's page links directly
-   to the Google Cloud Console screen where you create one; follow its on-page
-   instructions. Paste the Client ID/Secret back into Supabase and save.
-3. Email/password sign-in works immediately with no extra setup.
+Key dependencies are listed in [package.json](package.json#L1).
 
----
+**Project structure (high level)**n+- [src/App.jsx](src/App.jsx#L1) — app entry and session/profile flow
 
-## 2. Put the code on GitHub — 5 minutes
+- [src/supabaseClient.js](src/supabaseClient.js#L1) — Supabase client + env var hints
+- [src/lib/api.js](src/lib/api.js#L1) — high-level API wrappers for auth, profiles, households, dharmas, practices, checkins, and reflections
+- [src/pages](src/pages) — app pages (AuthScreen, Home, ProfileSetup, PracticeDebug)
+- [src/components](src/components) — UI components (cards, tabs, modals, tag manager, mala, etc.)
+- [schema.sql](schema.sql#L1) — database schema used by the app
 
-1. Go to https://github.com → sign up if you don't have an account.
-2. Click **New repository**, name it `dharma-charter`, keep it Private, create it.
-3. On your computer, inside this project folder, run:
-   ```
-   git init
-   git add .
-   git commit -m "Initial commit"
-   git branch -M main
-   git remote add origin https://github.com/YOUR-USERNAME/dharma-charter.git
-   git push -u origin main
-   ```
-   (GitHub will show you these exact commands on the empty repo page too.)
+**Environment / setup**
 
----
+1. Copy the example env (if present) and set these variables in a `.env` file at project root:
+   - `VITE_SUPABASE_URL` — your Supabase project URL
+   - `VITE_SUPABASE_ANON_KEY` — anon/public key for client access
 
-## 3. Deploy it (Vercel) — 5 minutes
+2. Install and run locally:
 
-1. Go to https://vercel.com → sign up using your GitHub account (one click).
-2. Click **Add New → Project**, select your `dharma-charter` repo, click **Import**.
-3. Before deploying, expand **Environment Variables** and add:
-   - `VITE_SUPABASE_URL` = (the value you copied earlier)
-   - `VITE_SUPABASE_ANON_KEY` = (the value you copied earlier)
-4. Click **Deploy**. In ~1 minute you'll get a live URL like
-   `https://dharma-charter.vercel.app` — this already works on your phone.
-
-### Add your own domain (optional)
-In the Vercel project → **Settings → Domains**, add a domain you own (or buy one
-through any registrar like Namecheap/Google Domains) and follow Vercel's on-screen
-DNS instructions. Takes effect within a few hours usually.
-
----
-
-## 4. Install it like an app
-
-Open your deployed URL on your phone → browser menu → **Add to Home Screen**.
-It opens full-screen, no browser bar, like a native app.
-
----
-
-## 5. First use
-
-1. Sign up with email or Google.
-2. Enter your name.
-3. Create a household (you'll get an invite code) — or join one with a code
-   your partner already created.
-4. Add rules under "Mine" (private) and propose rules under "Ours" (shared).
-5. Shared rules go live once **every** household member has tapped "Ratify."
-
----
-
-## Local development (optional, if you want to edit code yourself)
-
-```
+```bash
 npm install
-cp .env.example .env      # then fill in your Supabase URL + anon key
 npm run dev
 ```
 
-## Project structure
+3. Open the app in your browser at the address shown by Vite (typically `http://localhost:5173`).
 
-```
-src/
-  App.jsx              — auth/profile/household routing
-  supabaseClient.js     — Supabase connection
-  lib/api.js            — every database call lives here
-  pages/                — full-screen steps (auth, profile setup, household setup, home)
-  components/           — the four tabs (Today, Mine, Ours, Journal) + modals
-schema.sql              — run this once in Supabase's SQL editor
-```
+**Database notes**
+
+- The SQL schema is in [schema.sql](schema.sql#L1). The app expects tables such as `profiles`, `households`, `dharmas`, `practices`, `practice_checkins`, `practice_reflections`, `tags`, and join tables (e.g. `household_members`, `dharma_ratifications`).
+
+**Usage notes / concepts**
+
+- "Dharma": a write-once vow; personal dharmas are owned by a user, shared dharmas are proposed to the household and require ratification.
+- "Practice": an ongoing, trackable activity with optional weekly targets or mala-length goals.
+- "Grace": a limited one-per-30-day forgiveness action per practice.
+
+**Next steps / tips**
+
+- Ensure your Supabase project has the tables and RLS (if used) matching [schema.sql](schema.sql#L1).
+- Add `.env` to `.gitignore` and never commit secret keys.
+- Run `npm run build` to produce a production build for deployment.
+
+If you want, I can also:
+
+- add a `.env.example` file stub,
+- create a short CONTRIBUTING section, or
+- generate a brief deployment guide for Netlify / Vercel.

@@ -93,14 +93,9 @@ export function formatDate(iso) {
   return new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 }
 
-export function EmptyState({ title, body }) {
-  return (
-    <div style={{ textAlign: "center", padding: "36px 20px", maxWidth: 460, margin: "0 auto" }}>
-      <p className="display" style={{ fontSize: 20, fontWeight: 600, fontStyle: "italic", color: "var(--sindoor)", marginBottom: 8 }}>{title}</p>
-      <p style={{ fontSize: 14, color: "var(--ink)", margin: 0, lineHeight: 1.6 }}>{body}</p>
-    </div>
-  );
-}
+// UI primitive — canonical definition lives in ui.jsx; re-exported here so
+// existing imports keep working.
+export { EmptyState } from "./ui.jsx";
 
 export function TagPills({ tags }) {
   if (!tags?.length) return null;

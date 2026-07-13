@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { signIn, signUp, signInWithGoogle, signInWithMagicLink } from "../lib/api";
+import { Alert } from "../components/ui.jsx";
 
 export default function AuthScreen() {
   const [mode, setMode] = useState("signin"); // signin | signup
@@ -83,7 +84,7 @@ export default function AuthScreen() {
         Dharma <em style={{ color: "var(--sindoor)" }}>Charter</em>
       </h1>
       <p style={{ color: "var(--ink-soft)", fontSize: 15, fontStyle: "italic", margin: "12px 0 28px" }}>
-        Vows you write once. Practices you keep daily.
+        Vows you write once. Kept daily.
       </p>
 
       <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -92,7 +93,7 @@ export default function AuthScreen() {
         )}
         <input className="input" type="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} required />
         <input className="input" type="password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={6} />
-        {error && <p style={{ color: "var(--sindoor)", fontSize: 13 }}>{error}</p>}
+        {error && <Alert>{error}</Alert>}
         <button className="btn-primary" disabled={busy} type="submit">
           {mode === "signup" ? "Create account" : "Sign in"}
         </button>

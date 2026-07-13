@@ -27,8 +27,14 @@ export default function Mala({ beads, streakCount, cycleLength, unit = "day" }) 
           );
         })}
       </div>
-      <p className={`mono${milestone ? " milestone-badge" : ""}`} style={{ fontSize: 11, color: milestone ? "white" : "var(--turmeric)", marginTop: 6, display: "inline-block", padding: milestone ? "2px 8px" : 0 }}>
-        {streakCount} {unit}{streakCount === 1 ? "" : "s"} · {cyclePos}/{cycleLength}
+      <p
+        className={`mono${milestone ? " milestone-badge" : ""}`}
+        style={{ fontSize: 11, color: milestone ? "white" : "var(--turmeric)", marginTop: 6, display: "inline-block", padding: milestone ? "2px 8px" : 0 }}
+        title={`One bead fills for each ${unit} you keep this vow. ${cycleLength} beads completes a full mala — a badge of honour — then a fresh one begins. A lapse restarts the current mala.`}
+      >
+        {streakCount === 0
+          ? `Bead 1 of ${cycleLength} awaits — keep the vow today to fill it`
+          : `${streakCount}-${unit} streak · bead ${cyclePos} of ${cycleLength}`}
         {completedCycles > 0 ? ` · ${completedCycles} mala${completedCycles > 1 ? "s" : ""} completed` : ""}
       </p>
     </div>

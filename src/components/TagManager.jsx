@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from "react";
-import { X, Pencil, Trash2, Check } from "lucide-react";
+import { Pencil, Trash2, Check } from "lucide-react";
 import { getTags, addTag, renameTag, deleteTag } from "../lib/api";
 import { TAG_NAME_MAX } from "./Shared.jsx";
+import { Modal, IconButton, Skeleton, ConfirmDialog } from "./ui.jsx";
 
 export default function TagManager({ space, scopeId, onClose, onChanged }) {
   const [tags, setTags] = useState([]);
@@ -9,6 +10,7 @@ export default function TagManager({ space, scopeId, onClose, onChanged }) {
   const [editingId, setEditingId] = useState(null);
   const [editingName, setEditingName] = useState("");
   const [newName, setNewName] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState(null); // tag | null
 
   async function load() {
     const t = await getTags(space, scopeId);
@@ -37,49 +39,77 @@ export default function TagManager({ space, scopeId, onClose, onChanged }) {
   }
 
   async function handleDelete(id) {
-    if (!window.confirm("Delete this tag? It's removed from anything tagged with it.")) return;
     await deleteTag(id);
+    setConfirmDelete(null);
     await load();
     onChanged?.();
   }
 
   return (
-    <div className="modal-overlay">
-      <div className="modal-sheet">
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 18 }}>
-          <h3 className="display" style={{ fontSize: 20, fontWeight: 500 }}>Tags</h3>
-          <button onClick={onClose} style={{ background: "none", border: "none" }}><X size={20} color="var(--ink-soft)" /></button>
+    <Modal title="Tags" onClose={onClose}>
+      {loading ? (
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <Skeleton height={20} />
+          <Skeleton height={20} width="70%" />
         </div>
-
-        {loading ? null : (
-          <>
-            {tags.length === 0 && (
-              <p style={{ fontSize: 13, color: "var(--ink-soft)", marginBottom: 14 }}>No tags yet.</p>
-            )}
-            {tags.map((t) => (
-              <div key={t.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 0", borderBottom: "1px solid var(--paper-dim)" }}>
-                {editingId === t.id ? (
-                  <>
-                    <input className="input" style={{ flex: 1 }} value={editingName} maxLength={TAG_NAME_MAX} onChange={(e) => setEditingName(e.target.value)} autoFocus />
-                    <button onClick={() => handleRename(t.id)} style={{ background: "none", border: "none" }}><Check size={16} color="var(--tulsi)" /></button>
-                  </>
-                ) : (
-                  <>
-                    <span className="display" style={{ flex: 1 }}>{t.name}</span>
-                    <button onClick={() => { setEditingId(t.id); setEditingName(t.name); }} style={{ background: "none", border: "none" }}><Pencil size={14} color="var(--ink-soft)" /></button>
-                    <button onClick={() => handleDelete(t.id)} style={{ background: "none", border: "none" }}><Trash2 size={14} color="var(--sindoor)" /></button>
-                  </>
-                )}
-              </div>
-            ))}
-
-            <div style={{ display: "flex", gap: 8, marginTop: 16 }}>
-              <input className="input" placeholder="New tag" value={newName} maxLength={TAG_NAME_MAX} onChange={(e) => setNewName(e.target.value)} />
-              <button className="btn-primary" disabled={!newName.trim()} onClick={() => handleAdd(newName)}>Add</button>
+      ) : (
+        <>
+          {tags.length === 0 && (
+            <p style={{ fontSize: 13, color: "var(--ink-soft)", marginBottom: 14 }}>No tags yet — add one below to start grouping your vows.</p>
+          )}
+          {tags.map((t) => (
+            <div key={t.id} className="list-row">
+              {editingId === t.id ? (
+                <>
+                  <input
+                    className="input"
+                    style={{ flex: 1 }}
+                    value={editingName}
+                    maxLength={TAG_NAME_MAX}
+                    onChange={(e) => setEditingName(e.target.value)}
+                    onKeyDown={(e) => e.key === "Enter" && handleRename(t.id)}
+                    autoFocus
+                  />
+                  <IconButton label="Save name" onClick={() => handleRename(t.id)}>
+                    <Check size={16} color="var(--tulsi)" />
+                  </IconButton>
+                </>
+              ) : (
+                <>
+                  <span className="display" style={{ flex: 1 }}>{t.name}</span>
+                  <IconButton label={`Rename ${t.name}`} onClick={() => { setEditingId(t.id); setEditingName(t.name); }}>
+                    <Pencil size={14} />
+                  </IconButton>
+                  <IconButton label={`Delete ${t.name}`} onClick={() => setConfirmDelete(t)}>
+                    <Trash2 size={14} color="var(--sindoor)" />
+                  </IconButton>
+                </>
+              )}
             </div>
-          </>
-        )}
-      </div>
-    </div>
+          ))}
+
+          <div style={{ display: "flex", gap: 8, marginTop: 16 }}>
+            <input
+              className="input"
+              placeholder="New tag"
+              value={newName}
+              maxLength={TAG_NAME_MAX}
+              onChange={(e) => setNewName(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && handleAdd(newName)}
+            />
+            <button className="btn-primary" disabled={!newName.trim()} onClick={() => handleAdd(newName)}>Add</button>
+          </div>
+        </>
+      )}
+      {confirmDelete && (
+        <ConfirmDialog
+          title={`Delete "${confirmDelete.name}"?`}
+          body="The tag is removed from every vow that carries it. The vows themselves are untouched."
+          confirmLabel="Delete tag"
+          onConfirm={() => handleDelete(confirmDelete.id)}
+          onCancel={() => setConfirmDelete(null)}
+        />
+      )}
+    </Modal>
   );
 }

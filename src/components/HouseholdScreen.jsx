@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from "react";
 import { Copy, Check } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
-import { getHouseholdMembers, getSharedDharmas, ratifyDharma, createHousehold, joinHousehold } from "../lib/api";
+import { getHouseholdMembers, getSharedDharmas, createHousehold, joinHousehold } from "../lib/api";
 import { formatDate } from "./Shared.jsx";
+import RatificationPanel from "./RatificationPanel.jsx";
+import { Skeleton, SectionLabel } from "./ui.jsx";
 
 export default function HouseholdScreen({ userId, household, initialCode, onHouseholdReady }) {
   if (!household) return <NoHousehold userId={userId} initialCode={initialCode} onReady={onHouseholdReady} />;
@@ -50,7 +52,7 @@ function NoHousehold({ userId, initialCode, onReady }) {
           You've joined <em style={{ color: "var(--sindoor)" }}>{joined.name}</em>
         </h2>
         <p style={{ fontSize: 14, color: "var(--ink-soft)", marginBottom: 20 }}>
-          Its shared Dharma and Practice are now visible to you.
+          Its shared Dharma is now visible to you.
         </p>
         <button className="btn-primary" style={{ width: "100%" }} onClick={() => onReady(joined)}>Continue</button>
       </div>
@@ -85,7 +87,7 @@ function NoHousehold({ userId, initialCode, onReady }) {
     <div>
       <h2 className="display" style={{ fontSize: 24, fontWeight: 500, marginBottom: 8 }}>No household yet</h2>
       <p style={{ fontSize: 14, color: "var(--ink-soft)", marginBottom: 20 }}>
-        Your personal Dharma and Practice work fine without one. Create or join a household when you're ready to share.
+        Your personal Dharma works fine without one. Create or join a household when you're ready to share.
       </p>
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         <button className="btn-primary" onClick={() => setMode("create")}>Create a household</button>
@@ -106,24 +108,20 @@ function BackLink({ onClick }) {
 function HouseholdDetail({ userId, household }) {
   const [members, setMembers] = useState([]);
   const [pending, setPending] = useState([]);
+  const [reviewing, setReviewing] = useState(null);
   const [copied, setCopied] = useState("");
   const [loading, setLoading] = useState(true);
 
   async function load() {
     const [m, dharmas] = await Promise.all([getHouseholdMembers(household.id), getSharedDharmas(household.id)]);
     setMembers(m);
-    setPending(dharmas.filter((d) => d.status === "pending" && !d.ratifiedBy.includes(userId)));
+    setPending(dharmas.filter((d) => d.status === "PROPOSED"));
     setLoading(false);
   }
 
   useEffect(() => {
     load();
   }, [household.id]);
-
-  async function handleRatify(dharmaId) {
-    await ratifyDharma(userId, dharmaId);
-    load();
-  }
 
   const link = `${window.location.origin}/?code=${household.invite_code}`;
 
@@ -133,7 +131,15 @@ function HouseholdDetail({ userId, household }) {
     setTimeout(() => setCopied(""), 1500);
   }
 
-  if (loading) return null;
+  if (loading) {
+    return (
+      <div style={{ display: "flex", flexDirection: "column", gap: 14 }} aria-busy="true">
+        <Skeleton height={24} width="45%" />
+        <Skeleton height={40} />
+        <Skeleton height={40} width="80%" />
+      </div>
+    );
+  }
 
   return (
     <div>
@@ -144,22 +150,30 @@ function HouseholdDetail({ userId, household }) {
 
       {pending.length > 0 && (
         <div style={{ marginBottom: 24 }}>
-          <p className="mono" style={{ fontSize: 10, letterSpacing: "0.2em", textTransform: "uppercase", color: "var(--sindoor)", marginBottom: 10 }}>
-            Awaiting your ratification
-          </p>
+          <SectionLabel accent>In ratification</SectionLabel>
           {pending.map((d) => (
             <div key={d.id} style={{ border: "1px solid var(--sindoor)", background: "#8c3b2e0d", padding: 12, marginBottom: 8 }}>
               <p className="display" style={{ fontWeight: 500, margin: 0 }}>{d.title}</p>
               {d.description && <p style={{ fontSize: 13, color: "var(--ink-soft)", marginTop: 4 }}>{d.description}</p>}
               <p style={{ fontSize: 12, color: "var(--ink-soft)", marginTop: 4 }}>
-                Proposed by {d.creatorName || "a member"} · {d.ratifiedBy.length} of {members.length} ratified
+                Proposed by {d.creatorName || "a member"}
               </p>
-              <button className="btn-primary" style={{ marginTop: 8, padding: "6px 14px", fontSize: 11, background: "var(--sindoor)" }} onClick={() => handleRatify(d.id)}>
-                Ratify
+              <button className="btn-primary" style={{ marginTop: 8, padding: "6px 14px", fontSize: 11, background: "var(--sindoor)" }} onClick={() => setReviewing(d)}>
+                Review
               </button>
             </div>
           ))}
         </div>
+      )}
+
+      {reviewing && (
+        <RatificationPanel
+          userId={userId}
+          household={household}
+          dharma={reviewing}
+          onClose={() => setReviewing(null)}
+          onChanged={load}
+        />
       )}
 
       <p className="label" style={{ marginBottom: 10 }}>Members</p>
