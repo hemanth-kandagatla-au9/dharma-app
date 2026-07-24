@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 
 /* ============================================================
@@ -45,7 +46,10 @@ export function Modal({ title, subtitle, onClose, accent = "var(--sindoor)", wid
     };
   }, [onClose]);
 
-  return (
+  // Rendered in a portal on <body> so the fixed overlay is positioned against
+  // the viewport — never trapped inside an animated/transformed ancestor
+  // (e.g. the .reveal <main>), which would clip it and break scrolling.
+  return createPortal(
     <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}>
       <div
         ref={sheetRef}
@@ -56,14 +60,15 @@ export function Modal({ title, subtitle, onClose, accent = "var(--sindoor)", wid
         tabIndex={-1}
         style={{ borderTopColor: accent, ...(wide ? { maxWidth: 560 } : {}) }}
       >
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, marginBottom: subtitle ? 4 : 18 }}>
+        <div className="modal-head">
           <h3 className="display" style={{ fontSize: 20, fontWeight: 500, margin: 0 }}>{title}</h3>
           <IconButton label="Close" onClick={onClose}><X size={20} /></IconButton>
         </div>
         {subtitle && <div style={{ marginBottom: 18 }}>{subtitle}</div>}
         {children}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 
