@@ -13,6 +13,7 @@ import VowDetail from "./VowDetail.jsx";
 const quote = getDailyQuote(quotes);
 
 export default function VowsTab({ userId, household, onToast, onUnkeptChange }) {
+  const [scope, setScope] = useState("mine"); // mine | household
   const [personal, setPersonal] = useState(null);
   const [shared, setShared] = useState([]);
   const [doneToday, setDoneToday] = useState(new Set());
@@ -45,6 +46,10 @@ export default function VowsTab({ userId, household, onToast, onUnkeptChange }) 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId, household?.id]);
 
+  // household members can't create shared vows without a household; keep the
+  // scope valid if it somehow points at "household" with none.
+  const viewScope = household ? scope : "mine";
+
   if (error) return <Alert>Couldn't load your vows: {error}</Alert>;
   if (personal === null) {
     return (
@@ -55,13 +60,19 @@ export default function VowsTab({ userId, household, onToast, onUnkeptChange }) 
     );
   }
 
-  const personalActive = personal.filter((v) => v.status === "ACTIVE");
-  const sharedActive = shared.filter((v) => v.status === "ACTIVE");
-  const archived = [...personal, ...shared].filter((v) => v.status === "ARCHIVED");
+  const source = viewScope === "mine" ? personal : shared;
+  const active = source.filter((v) => v.status === "ACTIVE");
+  const archived = source.filter((v) => v.status === "ARCHIVED");
 
-  const activeAll = [...personalActive, ...sharedActive];
-  const keptCount = activeAll.filter((v) => doneToday.has(v.id)).length;
-  const total = activeAll.length;
+  const personalCount = personal.filter((v) => v.status === "ACTIVE").length;
+  const sharedCount = shared.filter((v) => v.status === "ACTIVE").length;
+
+  const kept = active.filter((v) => doneToday.has(v.id)).length;
+
+  // group the visible scope's vows by category
+  const groups = {};
+  for (const v of active) (groups[v.category || ""] ||= []).push(v);
+  const keys = Object.keys(groups).sort((a, b) => (a === "" ? 1 : b === "" ? -1 : a.localeCompare(b)));
 
   return (
     <div>
@@ -72,49 +83,59 @@ export default function VowsTab({ userId, household, onToast, onUnkeptChange }) 
         </span>
       </p>
 
-      {total > 0 && <TodaySummary kept={keptCount} total={total} />}
-
-      {total === 0 && archived.length === 0 && (
-        <EmptyState title="No vows yet" body="Make your first commitment — something you'll hold yourself to, one day at a time." />
-      )}
-
-      <VowSection
-        label="My vows"
-        count={personalActive.length}
-        vows={personalActive}
-        userId={userId}
-        doneToday={doneToday}
-        onView={setViewing}
-        onChanged={load}
-        onToast={onToast}
-        emptyText={household ? "Nothing just for you yet." : null}
-      />
-
       {household && (
-        <VowSection
-          label="Household vows"
-          sublabel={`Shared across ${household.name}`}
-          count={sharedActive.length}
-          vows={sharedActive}
-          userId={userId}
-          doneToday={doneToday}
-          onView={setViewing}
-          onChanged={load}
-          onToast={onToast}
-          emptyText="No shared vows yet — create one for everyone to keep."
-        />
+        <div className="segmented" style={{ marginBottom: 18 }}>
+          <button className={viewScope === "mine" ? "segmented-active" : ""} onClick={() => setScope("mine")}>
+            Mine ({personalCount})
+          </button>
+          <button className={viewScope === "household" ? "segmented-active" : ""} onClick={() => setScope("household")}>
+            Household ({sharedCount})
+          </button>
+        </div>
       )}
+
+      {active.length > 0 && <TodaySummary kept={kept} total={active.length} scope={viewScope} household={household} />}
 
       <button
         className="btn-primary"
-        style={{ width: "100%", marginTop: 4, background: "var(--sindoor)", borderColor: "var(--sindoor)" }}
+        style={{ width: "100%", marginBottom: 20, background: "var(--sindoor)", borderColor: "var(--sindoor)" }}
         onClick={() => setCreating(true)}
       >
-        <Plus size={16} /> New vow
+        <Plus size={16} /> New {viewScope === "household" ? "household vow" : "vow"}
       </button>
 
+      {active.length === 0 ? (
+        <EmptyState
+          title={viewScope === "household" ? "No household vows yet" : "No vows yet"}
+          body={
+            viewScope === "household"
+              ? `Create a vow everyone in ${household?.name || "your household"} keeps together.`
+              : "Make your first commitment — something you'll hold yourself to, one day at a time."
+          }
+        />
+      ) : (
+        keys.map((key) => (
+          <div key={key || "uncat"} style={{ marginBottom: 20 }}>
+            {(key || keys.length > 1) && <SectionLabel>{key || "Uncategorized"}</SectionLabel>}
+            <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+              {groups[key].map((v) => (
+                <VowCard
+                  key={v.id}
+                  vow={v}
+                  userId={userId}
+                  className="reveal"
+                  onOpen={() => setViewing(v)}
+                  onChanged={load}
+                  onToast={onToast}
+                />
+              ))}
+            </div>
+          </div>
+        ))
+      )}
+
       {archived.length > 0 && (
-        <div style={{ marginTop: 24 }}>
+        <div style={{ marginTop: 20 }}>
           <button
             onClick={() => setShowArchived((v) => !v)}
             className="mono"
@@ -133,7 +154,13 @@ export default function VowsTab({ userId, household, onToast, onUnkeptChange }) 
       )}
 
       {creating && (
-        <VowForm userId={userId} household={household} onClose={() => setCreating(false)} onSaved={() => { setCreating(false); load(); }} />
+        <VowForm
+          userId={userId}
+          household={household}
+          initialSpace={viewScope === "household" ? "shared" : "personal"}
+          onClose={() => setCreating(false)}
+          onSaved={() => { setCreating(false); load(); }}
+        />
       )}
       {editing && (
         <VowForm userId={userId} household={household} vow={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); load(); }} />
@@ -152,13 +179,14 @@ export default function VowsTab({ userId, household, onToast, onUnkeptChange }) 
   );
 }
 
-function TodaySummary({ kept, total }) {
+function TodaySummary({ kept, total, scope, household }) {
   const allDone = kept >= total;
   const remaining = total - kept;
+  const label = scope === "household" ? `${household?.name || "Household"} · today` : "Today";
   return (
     <div
       style={{
-        display: "flex", alignItems: "center", gap: 12, marginBottom: 22, padding: "12px 14px",
+        display: "flex", alignItems: "center", gap: 12, marginBottom: 18, padding: "12px 14px",
         border: `1px solid ${allDone ? "var(--tulsi)" : "var(--turmeric)"}`,
         background: allDone ? "var(--status-ok-bg)" : "var(--status-warn-bg)",
         borderRadius: "var(--radius-control)",
@@ -176,57 +204,12 @@ function TodaySummary({ kept, total }) {
       </div>
       <div>
         <p style={{ fontSize: 15, margin: 0, fontWeight: 500 }}>
-          {allDone ? "All kept today 🙏" : `${remaining} vow${remaining === 1 ? "" : "s"} still to keep today`}
+          {allDone ? "All kept today 🙏" : `${remaining} still to keep`}
         </p>
         <p className="mono" style={{ fontSize: 10, letterSpacing: "0.06em", textTransform: "uppercase", color: "var(--ink-soft)", margin: "2px 0 0" }}>
-          {kept} of {total} done
+          {label} · {kept} of {total} done
         </p>
       </div>
-    </div>
-  );
-}
-
-function VowSection({ label, sublabel, count, vows, userId, doneToday, onView, onChanged, onToast, emptyText }) {
-  if (count === 0 && !emptyText) return null;
-
-  // group this section's vows by category (a plain string); "" collects the rest.
-  const groups = {};
-  for (const v of vows) (groups[v.category || ""] ||= []).push(v);
-  const keys = Object.keys(groups).sort((a, b) => (a === "" ? 1 : b === "" ? -1 : a.localeCompare(b)));
-
-  return (
-    <div style={{ marginBottom: 26 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", borderBottom: "1px solid var(--line)", paddingBottom: 6, marginBottom: 14 }}>
-        <div>
-          <span className="display" style={{ fontSize: 18, fontWeight: 500 }}>{label}</span>
-          {sublabel && <span className="mono" style={{ display: "block", fontSize: 9, letterSpacing: "0.1em", textTransform: "uppercase", color: "var(--ink-soft)", marginTop: 2 }}>{sublabel}</span>}
-        </div>
-        <span className="mono" style={{ fontSize: 11, color: "var(--ink-soft)" }}>{count}</span>
-      </div>
-
-      {count === 0 ? (
-        <p style={{ fontSize: 13, color: "var(--ink-soft)", fontStyle: "italic", margin: 0 }}>{emptyText}</p>
-      ) : (
-        keys.map((key) => (
-          <div key={key || "uncat"} style={{ marginBottom: key || keys.length > 1 ? 16 : 0 }}>
-            {(key || keys.length > 1) && <SectionLabel>{key || "Uncategorized"}</SectionLabel>}
-            <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-              {groups[key].map((v) => (
-                <VowCard
-                  key={v.id}
-                  vow={v}
-                  userId={userId}
-                  keptToday={doneToday.has(v.id)}
-                  className="reveal"
-                  onOpen={() => onView(v)}
-                  onChanged={onChanged}
-                  onToast={onToast}
-                />
-              ))}
-            </div>
-          </div>
-        ))
-      )}
     </div>
   );
 }

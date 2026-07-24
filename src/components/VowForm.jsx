@@ -4,12 +4,12 @@ import { Modal, Alert } from "./ui.jsx";
 
 // One screen. Title, an optional line of context, who it's for, and how
 // often. That's the whole thing — no gates, no wizard.
-export default function VowForm({ userId, household, vow, onClose, onSaved }) {
+export default function VowForm({ userId, household, vow, initialSpace, onClose, onSaved }) {
   const editing = !!vow;
   const [title, setTitle] = useState(vow?.title || "");
   const [description, setDescription] = useState(vow?.description || "");
   const [category, setCategory] = useState(vow?.category || "");
-  const [space, setSpace] = useState(vow?.space || "personal");
+  const [space, setSpace] = useState(vow?.space || (household && initialSpace === "shared" ? "shared" : "personal"));
   const [cadenceType, setCadenceType] = useState(vow?.cadence?.type || "daily");
   const [weeklyTarget, setWeeklyTarget] = useState(String(vow?.cadence?.target || 3));
   const [busy, setBusy] = useState(false);
