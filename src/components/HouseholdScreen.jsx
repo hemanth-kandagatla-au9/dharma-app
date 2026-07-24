@@ -1,10 +1,9 @@
 import React, { useEffect, useState } from "react";
 import { Copy, Check } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
-import { getHouseholdMembers, getSharedDharmas, createHousehold, joinHousehold } from "../lib/api";
+import { getHouseholdMembers, createHousehold, joinHousehold } from "../lib/api";
 import { formatDate } from "./Shared.jsx";
-import RatificationPanel from "./RatificationPanel.jsx";
-import { Skeleton, SectionLabel } from "./ui.jsx";
+import { Skeleton } from "./ui.jsx";
 
 export default function HouseholdScreen({ userId, household, initialCode, onHouseholdReady }) {
   if (!household) return <NoHousehold userId={userId} initialCode={initialCode} onReady={onHouseholdReady} />;
@@ -17,7 +16,6 @@ function NoHousehold({ userId, initialCode, onReady }) {
   const [code, setCode] = useState(initialCode || "");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [joined, setJoined] = useState(null);
 
   async function handleCreate() {
     if (!name.trim()) return;
@@ -27,7 +25,6 @@ function NoHousehold({ userId, initialCode, onReady }) {
       onReady(await createHousehold(userId, name.trim()));
     } catch (e) {
       setError(e.message);
-    } finally {
       setBusy(false);
     }
   }
@@ -37,33 +34,18 @@ function NoHousehold({ userId, initialCode, onReady }) {
     setBusy(true);
     setError("");
     try {
-      setJoined(await joinHousehold(userId, code.trim()));
+      onReady(await joinHousehold(userId, code.trim()));
     } catch (e) {
       setError(e.message);
-    } finally {
       setBusy(false);
     }
-  }
-
-  if (joined) {
-    return (
-      <div className="reveal">
-        <h2 className="display" style={{ fontSize: 24, fontWeight: 500, marginBottom: 10 }}>
-          You've joined <em style={{ color: "var(--sindoor)" }}>{joined.name}</em>
-        </h2>
-        <p style={{ fontSize: 14, color: "var(--ink-soft)", marginBottom: 20 }}>
-          Its shared Dharma is now visible to you.
-        </p>
-        <button className="btn-primary" style={{ width: "100%" }} onClick={() => onReady(joined)}>Continue</button>
-      </div>
-    );
   }
 
   if (mode === "create") {
     return (
       <div>
         <h2 className="display" style={{ fontSize: 24, fontWeight: 500, marginBottom: 16 }}>Name your household</h2>
-        <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. The Sharma Household" style={{ marginBottom: 12 }} />
+        <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. The Sharma Household" style={{ marginBottom: 12 }} autoFocus />
         {error && <p style={{ color: "var(--sindoor)", fontSize: 13, marginBottom: 8 }}>{error}</p>}
         <button className="btn-primary" style={{ width: "100%" }} disabled={busy} onClick={handleCreate}>Create household</button>
         <BackLink onClick={() => setMode("choose")} />
@@ -75,7 +57,7 @@ function NoHousehold({ userId, initialCode, onReady }) {
     return (
       <div>
         <h2 className="display" style={{ fontSize: 24, fontWeight: 500, marginBottom: 16 }}>Enter the invite code</h2>
-        <input className="input mono" style={{ textTransform: "uppercase", marginBottom: 12 }} value={code} onChange={(e) => setCode(e.target.value)} placeholder="ABC123" />
+        <input className="input mono" style={{ textTransform: "uppercase", marginBottom: 12 }} value={code} onChange={(e) => setCode(e.target.value)} placeholder="ABC123" autoFocus />
         {error && <p style={{ color: "var(--sindoor)", fontSize: 13, marginBottom: 8 }}>{error}</p>}
         <button className="btn-primary" style={{ width: "100%" }} disabled={busy} onClick={handleJoin}>Join</button>
         <BackLink onClick={() => setMode("choose")} />
@@ -85,9 +67,9 @@ function NoHousehold({ userId, initialCode, onReady }) {
 
   return (
     <div>
-      <h2 className="display" style={{ fontSize: 24, fontWeight: 500, marginBottom: 8 }}>No household yet</h2>
+      <h2 className="display" style={{ fontSize: 24, fontWeight: 500, marginBottom: 8 }}>Share your vows</h2>
       <p style={{ fontSize: 14, color: "var(--ink-soft)", marginBottom: 20 }}>
-        Your personal Dharma works fine without one. Create or join a household when you're ready to share.
+        Your own vows work fine without a household. Create or join one when you want to keep shared vows with someone.
       </p>
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         <button className="btn-primary" onClick={() => setMode("create")}>Create a household</button>
@@ -105,22 +87,15 @@ function BackLink({ onClick }) {
   );
 }
 
-function HouseholdDetail({ userId, household }) {
+function HouseholdDetail({ household }) {
   const [members, setMembers] = useState([]);
-  const [pending, setPending] = useState([]);
-  const [reviewing, setReviewing] = useState(null);
   const [copied, setCopied] = useState("");
   const [loading, setLoading] = useState(true);
 
-  async function load() {
-    const [m, dharmas] = await Promise.all([getHouseholdMembers(household.id), getSharedDharmas(household.id)]);
-    setMembers(m);
-    setPending(dharmas.filter((d) => d.status === "PROPOSED"));
-    setLoading(false);
-  }
-
   useEffect(() => {
-    load();
+    getHouseholdMembers(household.id)
+      .then((m) => { setMembers(m); setLoading(false); })
+      .catch(() => setLoading(false));
   }, [household.id]);
 
   const link = `${window.location.origin}/?code=${household.invite_code}`;
@@ -148,34 +123,6 @@ function HouseholdDetail({ userId, household }) {
         {members.length} member{members.length !== 1 ? "s" : ""}
       </p>
 
-      {pending.length > 0 && (
-        <div style={{ marginBottom: 24 }}>
-          <SectionLabel accent>In ratification</SectionLabel>
-          {pending.map((d) => (
-            <div key={d.id} style={{ border: "1px solid var(--sindoor)", background: "#8c3b2e0d", padding: 12, marginBottom: 8 }}>
-              <p className="display" style={{ fontWeight: 500, margin: 0 }}>{d.title}</p>
-              {d.description && <p style={{ fontSize: 13, color: "var(--ink-soft)", marginTop: 4 }}>{d.description}</p>}
-              <p style={{ fontSize: 12, color: "var(--ink-soft)", marginTop: 4 }}>
-                Proposed by {d.creatorName || "a member"}
-              </p>
-              <button className="btn-primary" style={{ marginTop: 8, padding: "6px 14px", fontSize: 11, background: "var(--sindoor)" }} onClick={() => setReviewing(d)}>
-                Review
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {reviewing && (
-        <RatificationPanel
-          userId={userId}
-          household={household}
-          dharma={reviewing}
-          onClose={() => setReviewing(null)}
-          onChanged={load}
-        />
-      )}
-
       <p className="label" style={{ marginBottom: 10 }}>Members</p>
       <div style={{ marginBottom: 24 }}>
         {members.map((m) => (
@@ -186,10 +133,9 @@ function HouseholdDetail({ userId, household }) {
         ))}
       </div>
 
-      <p className="label" style={{ marginBottom: 10 }}>Invite</p>
+      <p className="label" style={{ marginBottom: 10 }}>Invite someone</p>
       <p style={{ fontSize: 13, color: "var(--ink-soft)", marginBottom: 14 }}>
-        Share this with whoever should join. They'll need their own account first — if they don't
-        have one, they can sign up, then come back and enter this code.
+        They'll need their own account first, then they can enter this code or open the link.
       </p>
       <p className="mono" style={{ fontSize: 30, letterSpacing: "0.15em", textAlign: "center", margin: "0 0 16px" }}>
         {household.invite_code}

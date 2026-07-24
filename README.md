@@ -1,68 +1,62 @@
-# Dharma Charter
+# Dharma
 
-A small React + Vite web app for managing personal and shared "dharmas" (write-once vows) and tracking recurring spiritual practices within individuals and households.
+A small, calm app for keeping personal and shared **vows** — commitments you
+check off day by day and watch build into a streak.
 
-**What it does**
+## What it does
 
-- Personal and shared spaces: create private dharmas/practices or propose shared ones for a household.
-- Authentication and profiles (email/password, Google OAuth, magic link).
-- Create/join households via invite codes and manage household members.
-- Dharmas: propose, ratify (shared dharmas require ratification), and view creator/ratifications.
-- Practices: add personal or shared practices, set goals (weekly targets, mala length), mark check-ins, report lapses, and invoke a 30-day "grace" once per practice.
-- Journal: add reflections tied to practice check-ins.
+- **Make a vow** in one short form: what you're committing to, an optional note,
+  an optional category, and how often (every day, or N times a week).
+- **Keep it** — tap "Kept today" to fill a bead. Beads build a *mala* (a 108-bead
+  streak visual); a missed day simply resets the current streak.
+- **Personal or shared** — keep vows just for yourself, or share them with a
+  household so everyone sees the vow and keeps their own streak.
+- **Edit or delete** any vow, any time. Archive one to stop tracking it without
+  losing the record.
+- **Journal** — jot short reflections, optionally tied to a vow.
 
-**Tech stack**
+That's the whole app. No wizards, no approval workflows, no penalties.
 
-- Framework: React 18
-- Bundler / dev server: Vite
-- Backend / Auth / DB: Supabase (via `@supabase/supabase-js`)
-- UI/Icon: `lucide-react`
-- QR code support: `qrcode.react`
-- PWA support: `vite-plugin-pwa`
+## Tech stack
 
-Key dependencies are listed in [package.json](package.json#L1).
+- React 18 + Vite 5
+- Supabase (Postgres + Auth + Row-Level Security) via `@supabase/supabase-js`
+- `lucide-react` icons, `qrcode.react` for household invite codes
+- `vite-plugin-pwa` (installable, offline shell)
 
-**Project structure (high level)**n+- [src/App.jsx](src/App.jsx#L1) — app entry and session/profile flow
+## Setup
 
-- [src/supabaseClient.js](src/supabaseClient.js#L1) — Supabase client + env var hints
-- [src/lib/api.js](src/lib/api.js#L1) — high-level API wrappers for auth, profiles, households, dharmas, practices, checkins, and reflections
-- [src/pages](src/pages) — app pages (AuthScreen, Home, ProfileSetup, PracticeDebug)
-- [src/components](src/components) — UI components (cards, tabs, modals, tag manager, mala, etc.)
-- [schema.sql](schema.sql#L1) — database schema used by the app
+1. Copy the env template and fill it in:
 
-**Environment / setup**
+   ```bash
+   cp .env.example .env
+   # set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY
+   ```
 
-1. Copy the example env (if present) and set these variables in a `.env` file at project root:
-   - `VITE_SUPABASE_URL` — your Supabase project URL
-   - `VITE_SUPABASE_ANON_KEY` — anon/public key for client access
+2. Apply the database migration in the Supabase SQL editor:
 
-2. Install and run locally:
+   - **Fresh project:** run [`schema.sql`](schema.sql).
+   - **Existing project (upgrading from the old lifecycle app):** run
+     [`migration_simplify.sql`](migration_simplify.sql). It only relaxes rules and
+     adds two small columns — no tables are dropped, so your data is preserved.
 
-```bash
-npm install
-npm run dev
-```
+3. Install and run:
 
-3. Open the app in your browser at the address shown by Vite (typically `http://localhost:5173`).
+   ```bash
+   npm install
+   npm run dev
+   ```
 
-**Database notes**
+   Open the address Vite prints (usually `http://localhost:5173`).
 
-- The SQL schema is in [schema.sql](schema.sql#L1). The app expects tables such as `profiles`, `households`, `dharmas`, `practices`, `practice_checkins`, `practice_reflections`, `tags`, and join tables (e.g. `household_members`, `dharma_ratifications`).
+## Data model (short version)
 
-**Usage notes / concepts**
+- **`dharmas`** — one row per vow: `title`, `description`, `category`,
+  `cadence` (`{type:"daily"}` or `{type:"weekly",target:N}`), `space`
+  (`personal`/`shared`), `status` (`ACTIVE`/`ARCHIVED`).
+- **`dharma_checkins`** — one row per day you keep a vow (`status: "done"`).
+- **`dharma_reflections`** — journal notes, optionally linked to a vow.
+- **`households`** / **`household_members`** — shared spaces, joined by invite code.
 
-- "Dharma": a write-once vow; personal dharmas are owned by a user, shared dharmas are proposed to the household and require ratification.
-- "Practice": an ongoing, trackable activity with optional weekly targets or mala-length goals.
-- "Grace": a limited one-per-30-day forgiveness action per practice.
-
-**Next steps / tips**
-
-- Ensure your Supabase project has the tables and RLS (if used) matching [schema.sql](schema.sql#L1).
-- Add `.env` to `.gitignore` and never commit secret keys.
-- Run `npm run build` to produce a production build for deployment.
-
-If you want, I can also:
-
-- add a `.env.example` file stub,
-- create a short CONTRIBUTING section, or
-- generate a brief deployment guide for Netlify / Vercel.
+All database access goes through [`src/lib/api.js`](src/lib/api.js#L1); components
+never call Supabase directly.

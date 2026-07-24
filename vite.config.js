@@ -8,9 +8,6 @@ export default defineConfig({
     VitePWA({
       registerType: "autoUpdate",
       includeAssets: ["favicon.svg"],
-      workbox: {
-        importScripts: ["push-sw.js"],
-      },
       manifest: {
         name: "Dharma Charter",
         short_name: "Dharma",

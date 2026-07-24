@@ -1,5 +1,11 @@
 import { supabase } from "../supabaseClient";
 
+// ============================================================
+// A single, small surface for all Supabase access. Components never
+// touch `supabase` directly. Everything here maps to one plain idea:
+// vows you keep, checked off day by day.
+// ============================================================
+
 // ---------- Auth ----------
 export async function signUp(email, password, name) {
   const { data, error } = await supabase.auth.signUp({ email, password });
@@ -89,7 +95,7 @@ export async function joinHousehold(userId, inviteCode) {
 export async function getMyHouseholds(userId) {
   const { data, error } = await supabase
     .from("household_members")
-    .select("household_id, role, households(id, name, invite_code, quorum_type, veto_enabled)")
+    .select("household_id, role, households(id, name, invite_code)")
     .eq("user_id", userId);
   if (error) throw error;
   return data.map((r) => ({ ...r.households, role: r.role }));
@@ -105,332 +111,88 @@ export async function getHouseholdMembers(householdId) {
   return data.map((r) => ({ ...r.profiles, joined_at: r.joined_at }));
 }
 
-// ---------- Tags ----------
-export async function getTags(space, scopeId) {
-  const q = supabase.from("tags").select("*").order("name", { ascending: true });
-  const { data, error } = space === "personal" ? await q.eq("owner_id", scopeId) : await q.eq("household_id", scopeId);
-  if (error) throw error;
-  return data;
-}
+// ---------- Vows ----------
+// A vow row: { id, space, title, description, category, cadence, status, ... }
+// status is only ever 'ACTIVE' (visible + trackable) or 'ARCHIVED' (kept for
+// the record, no longer tracked).
+const VOW_COLS = "id, space, owner_id, household_id, created_by, title, description, category, cadence, status, created_at";
 
-export async function addTag(space, scopeId, name) {
-  const row =
-    space === "personal"
-      ? { space, owner_id: scopeId, name: name.trim() }
-      : { space, household_id: scopeId, name: name.trim() };
-  const { data, error } = await supabase.from("tags").insert(row).select().single();
-  if (error) throw error;
-  return data;
-}
-
-export async function renameTag(tagId, name) {
-  const { error } = await supabase.from("tags").update({ name: name.trim() }).eq("id", tagId);
-  if (error) throw error;
-}
-
-export async function deleteTag(tagId) {
-  const { error } = await supabase.from("tags").delete().eq("id", tagId);
-  if (error) throw error;
-}
-
-async function attachTags(table, idColumn, id, tagIds) {
-  if (!tagIds?.length) return;
-  const rows = tagIds.map((tag_id) => ({ [idColumn]: id, tag_id }));
-  const { error } = await supabase.from(table).insert(rows);
-  if (error) throw error;
-}
-
-// ---------- Dharma (write-once vow: create/propose/ratify only, ever) ----------
-export async function getPersonalDharmas(userId) {
+export async function getPersonalVows(userId) {
   const { data, error } = await supabase
     .from("dharmas")
-    .select("*, dharma_tags(tags(id,name))")
+    .select(VOW_COLS)
     .eq("space", "personal")
     .eq("owner_id", userId)
-    .order("created_at", { ascending: false });
+    .order("created_at", { ascending: true });
   if (error) throw error;
-  return data.map((d) => ({ ...d, tags: d.dharma_tags.map((x) => x.tags) }));
+  return data;
 }
 
-export async function getSharedDharmas(householdId) {
+export async function getSharedVows(householdId) {
   const { data, error } = await supabase
     .from("dharmas")
-    .select("*, dharma_tags(tags(id,name)), creator:profiles!dharmas_created_by_fkey(name)")
+    .select(`${VOW_COLS}, creator:profiles!dharmas_created_by_fkey(name)`)
     .eq("space", "shared")
     .eq("household_id", householdId)
-    .order("created_at", { ascending: false });
+    .order("created_at", { ascending: true });
   if (error) throw error;
-  return data.map((d) => ({
-    ...d,
-    tags: d.dharma_tags.map((x) => x.tags),
-    creatorName: d.creator?.name,
-  }));
+  return data.map((d) => ({ ...d, creatorName: d.creator?.name }));
 }
 
-// ---------- Dharma wizard: draft creation + incremental fill-in ----------
-// The wizard always creates a DRAFT row first, then updates it in place
-// across steps (allowed only while status = 'DRAFT', per RLS), then hands
-// off to advanceDharmaStatus/the ratification workflow at the end.
-export async function createDharmaDraft(userId, { space, householdId, title, tagIds }) {
+// Every vow the user can see, personal + shared, in one list.
+export async function getAllVows(userId, householdId) {
+  const tasks = [getPersonalVows(userId)];
+  if (householdId) tasks.push(getSharedVows(householdId));
+  const [personal, shared] = await Promise.all(tasks);
+  return [...personal, ...(shared || [])];
+}
+
+export async function createVow(userId, { space, householdId, title, description, category, cadence }) {
+  const base = {
+    title: title.trim(),
+    description: (description || "").trim(),
+    category: (category || "").trim() || null,
+    cadence: cadence || { type: "daily" },
+    status: "ACTIVE",
+    created_by: userId,
+  };
   const row =
     space === "personal"
-      ? { space, owner_id: userId, title, status: "DRAFT", created_by: userId }
-      : { space, household_id: householdId, title, status: "DRAFT", created_by: userId };
-  const { data, error } = await supabase.from("dharmas").insert(row).select().single();
-  if (error) throw error;
-  await attachTags("dharma_tags", "dharma_id", data.id, tagIds);
-  return data;
-}
-
-export async function updateDharmaDraft(dharmaId, fields) {
-  const { data, error } = await supabase.from("dharmas").update(fields).eq("id", dharmaId).select().single();
+      ? { ...base, space, owner_id: userId }
+      : { ...base, space, household_id: householdId };
+  const { data, error } = await supabase.from("dharmas").insert(row).select(VOW_COLS).single();
   if (error) throw error;
   return data;
 }
 
-export async function getDharma(dharmaId) {
-  const { data, error } = await supabase.from("dharmas").select("*").eq("id", dharmaId).single();
+export async function updateVow(id, fields) {
+  const patch = { ...fields };
+  if (patch.title != null) patch.title = patch.title.trim();
+  if (patch.description != null) patch.description = patch.description.trim();
+  if (patch.category != null) patch.category = patch.category.trim() || null;
+  const { data, error } = await supabase.from("dharmas").update(patch).eq("id", id).select(VOW_COLS).single();
   if (error) throw error;
   return data;
 }
 
-// Only DRAFT rows are deletable (RLS-enforced) — an unfinished draft was
-// never vowed. Inscribed dharmas have no delete path, ever.
-export async function deleteDharmaDraft(dharmaId) {
-  const { error } = await supabase.from("dharmas").delete().eq("id", dharmaId).eq("status", "DRAFT");
+export async function archiveVow(id) {
+  return updateVow(id, { status: "ARCHIVED" });
+}
+
+export async function unarchiveVow(id) {
+  return updateVow(id, { status: "ACTIVE" });
+}
+
+export async function deleteVow(id) {
+  const { error } = await supabase.from("dharmas").delete().eq("id", id);
   if (error) throw error;
 }
 
-// ---------- Dharma status transitions (server-side RPC only) ----------
-export async function advanceDharmaStatus(dharmaId, targetStatus) {
-  const { error } = await supabase.rpc("advance_dharma_status", { p_dharma_id: dharmaId, p_target_status: targetStatus });
-  if (error) throw error;
-}
-
-export async function retireDharma(dharmaId, reason) {
-  const { error } = await supabase.rpc("retire_dharma", { p_dharma_id: dharmaId, p_reason: reason });
-  if (error) throw error;
-}
-
-export async function amendDharma(dharmaId, newFields) {
-  const { data, error } = await supabase.rpc("amend_dharma", { p_dharma_id: dharmaId, p_new_fields: newFields });
-  if (error) throw error;
-  return data; // new dharma id
-}
-
-export async function checkDueReviews(userId) {
-  const { data, error } = await supabase.rpc("check_due_reviews", { p_user_id: userId });
-  if (error) throw error;
-  return data;
-}
-
-// ---------- Scenario stress-test ----------
-export async function addScenarioResponse(dharmaId, { scenario_text, category, source, answer, exemption_reasoning }) {
-  const { data, error } = await supabase
-    .from("dharma_scenario_responses")
-    .insert({ dharma_id: dharmaId, scenario_text, category, source, answer, exemption_reasoning })
-    .select()
-    .single();
-  if (error) throw error;
-  return data;
-}
-
-export async function getScenarioResponses(dharmaId) {
-  const { data, error } = await supabase
-    .from("dharma_scenario_responses")
-    .select("*")
-    .eq("dharma_id", dharmaId)
-    .order("created_at", { ascending: true });
-  if (error) throw error;
-  return data;
-}
-
-// ---------- Household impact assessment (shared dharmas only) ----------
-export async function getActiveSharedDharmasForConflictCheck(householdId, excludeDharmaId) {
-  const { data, error } = await supabase
-    .from("dharmas")
-    .select("id, title, category, measurability_type, violation_condition")
-    .eq("space", "shared")
-    .eq("household_id", householdId)
-    .eq("status", "ACTIVE")
-    .neq("id", excludeDharmaId);
-  if (error) throw error;
-  return data;
-}
-
-// ---------- Ratification workflow (5-stage) ----------
-export async function getRatificationState(dharmaId) {
-  const { data, error } = await supabase.from("dharma_ratification_state").select("*").eq("dharma_id", dharmaId).maybeSingle();
-  if (error) throw error;
-  return data;
-}
-
-export async function getRatificationLog(dharmaId) {
-  const { data, error } = await supabase
-    .from("dharma_ratifications")
-    .select("*, profiles(name)")
-    .eq("dharma_id", dharmaId)
-    .order("created_at", { ascending: true });
-  if (error) throw error;
-  return data;
-}
-
-export async function submitScenarioChallenge(dharmaId, scenarioText) {
-  const { data, error } = await supabase.rpc("submit_scenario_challenge", { p_dharma_id: dharmaId, p_scenario_text: scenarioText });
-  if (error) throw error;
-  return data;
-}
-
-export async function respondToScenarioChallenge(challengeId, responseText) {
-  const { error } = await supabase.rpc("respond_to_scenario_challenge", { p_challenge_id: challengeId, p_response_text: responseText });
-  if (error) throw error;
-}
-
-export async function advanceToObjectionWindow(dharmaId) {
-  const { error } = await supabase.rpc("advance_to_objection_window", { p_dharma_id: dharmaId });
-  if (error) throw error;
-}
-
-export async function raiseObjection(dharmaId, wizardPhase, objectionText) {
-  const { data, error } = await supabase.rpc("raise_objection", { p_dharma_id: dharmaId, p_wizard_phase: wizardPhase, p_objection_text: objectionText });
-  if (error) throw error;
-  return data;
-}
-
-export async function advanceToVoting(dharmaId) {
-  const { error } = await supabase.rpc("advance_to_voting", { p_dharma_id: dharmaId });
-  if (error) throw error;
-}
-
-export async function castVote(dharmaId, vote) {
-  const { error } = await supabase.rpc("cast_vote", { p_dharma_id: dharmaId, p_vote: vote });
-  if (error) throw error;
-}
-
-export async function finalizeRatification(dharmaId) {
-  const { error } = await supabase.rpc("finalize_ratification", { p_dharma_id: dharmaId });
-  if (error) throw error;
-}
-
-// ---------- Consequence events (Phase 8: fired automatically on check-in) ----------
-export async function getConsequenceEvents(dharmaId) {
-  const { data, error } = await supabase
-    .from("dharma_consequence_events")
-    .select("*")
-    .eq("dharma_id", dharmaId)
-    .order("created_at", { ascending: false });
-  if (error) throw error;
-  return data;
-}
-
-// ---------- Dharma history (versions, checkins, scenario trail, ratification trail) ----------
-export async function getDharmaHistory(dharmaId) {
-  const { data: dharma, error } = await supabase.from("dharmas").select("*").eq("id", dharmaId).single();
-  if (error) throw error;
-
-  const versions = [];
-  let cursor = dharma;
-  while (cursor.parent_dharma_id) {
-    const { data: parent, error: pErr } = await supabase.from("dharmas").select("*").eq("id", cursor.parent_dharma_id).single();
-    if (pErr) throw pErr;
-    versions.unshift(parent);
-    cursor = parent;
-  }
-  versions.push(dharma);
-  let child = dharma;
-  // walk forward too, in case we were asked about an older version
-  // eslint-disable-next-line no-constant-condition
-  while (true) {
-    const { data: next } = await supabase.from("dharmas").select("*").eq("parent_dharma_id", child.id).maybeSingle();
-    if (!next) break;
-    versions.push(next);
-    child = next;
-  }
-
-  const [scenarioResponses, ratificationLog, consequenceEvents] = await Promise.all([
-    getScenarioResponses(dharmaId),
-    dharma.space === "shared" ? getRatificationLog(dharmaId) : Promise.resolve([]),
-    getConsequenceEvents(dharmaId),
-  ]);
-
-  return { dharma, versions, scenarioResponses, ratificationLog, consequenceEvents };
-}
-
-// ---------- Dharma check-ins (tracking lives on the dharma itself) ----------
-async function upsertDharmaCheckinRow(userId, dharmaId, date, status, note) {
+// ---------- Check-ins (tracking) ----------
+export async function getCheckins(userId, dharmaId, sinceDate) {
   const { data, error } = await supabase
     .from("dharma_checkins")
-    .upsert({ user_id: userId, dharma_id: dharmaId, date, status, note: note || "" }, { onConflict: "dharma_id,user_id,date" })
-    .select()
-    .single();
-  if (error) throw error;
-  return data;
-}
-
-export async function markDharmaDone(userId, dharmaId, date) {
-  return upsertDharmaCheckinRow(userId, dharmaId, date, "done", "");
-}
-
-export async function reportDharmaLapse(userId, dharmaId, date, reason) {
-  const trimmed = (reason || "").trim();
-  if (!trimmed) throw new Error("A reason is required to report a lapse.");
-  const checkin = await upsertDharmaCheckinRow(userId, dharmaId, date, "lapsed", trimmed);
-  await addDharmaReflection(userId, checkin.id, trimmed);
-  return checkin;
-}
-
-// Grace: only available if the dharma's exceptions include a grace entry
-// (set in the wizard); one per rolling 30-day window, per dharma.
-export async function invokeDharmaGrace(userId, dharmaId, date, reason) {
-  const trimmed = (reason || "").trim();
-  if (!trimmed) throw new Error("A reason is required to invoke Grace.");
-
-  const cutoff = new Date();
-  cutoff.setDate(cutoff.getDate() - 30);
-  const cutoffStr = cutoff.toISOString().slice(0, 10);
-
-  const { count, error: countErr } = await supabase
-    .from("dharma_checkins")
-    .select("*", { count: "exact", head: true })
-    .eq("user_id", userId)
-    .eq("dharma_id", dharmaId)
-    .eq("status", "grace")
-    .gte("date", cutoffStr);
-  if (countErr) throw countErr;
-  if (count > 0) throw new Error("Grace was already used in the last 30 days for this dharma.");
-
-  const checkin = await upsertDharmaCheckinRow(userId, dharmaId, date, "grace", trimmed);
-  await addDharmaReflection(userId, checkin.id, trimmed);
-  return checkin;
-}
-
-// map of dharma_id -> { lastGraceDate, available } within the rolling 30-day window
-export async function getGraceStatus(userId) {
-  const cutoff = new Date();
-  cutoff.setDate(cutoff.getDate() - 30);
-  const cutoffStr = cutoff.toISOString().slice(0, 10);
-
-  const { data, error } = await supabase
-    .from("dharma_checkins")
-    .select("dharma_id, date")
-    .eq("user_id", userId)
-    .eq("status", "grace")
-    .order("date", { ascending: false });
-  if (error) throw error;
-
-  const map = {};
-  for (const c of data) {
-    if (!(c.dharma_id in map)) {
-      map[c.dharma_id] = { lastGraceDate: c.date, available: c.date < cutoffStr };
-    }
-  }
-  return map;
-}
-
-export async function getDharmaCheckinsSince(userId, dharmaId, sinceDate) {
-  const { data, error } = await supabase
-    .from("dharma_checkins")
-    .select("*")
+    .select("id, date, status, note")
     .eq("user_id", userId)
     .eq("dharma_id", dharmaId)
     .gte("date", sinceDate)
@@ -439,18 +201,59 @@ export async function getDharmaCheckinsSince(userId, dharmaId, sinceDate) {
   return data;
 }
 
-// ---------- Dharma reflections (Journal) ----------
-export async function addDharmaReflection(userId, checkinId, note) {
-  const { error } = await supabase.from("dharma_reflections").insert({ user_id: userId, checkin_id: checkinId, note });
+export async function markDone(userId, dharmaId, date, note = "") {
+  const { data, error } = await supabase
+    .from("dharma_checkins")
+    .upsert(
+      { user_id: userId, dharma_id: dharmaId, date, status: "done", note: note || "" },
+      { onConflict: "dharma_id,user_id,date" }
+    )
+    .select()
+    .single();
+  if (error) throw error;
+  if (note && note.trim()) {
+    await addReflection(userId, note.trim(), dharmaId, data.id);
+  }
+  return data;
+}
+
+export async function undoCheckin(userId, dharmaId, date) {
+  const { error } = await supabase
+    .from("dharma_checkins")
+    .delete()
+    .eq("user_id", userId)
+    .eq("dharma_id", dharmaId)
+    .eq("date", date);
   if (error) throw error;
 }
 
-export async function getDharmaReflections(userId) {
+// ---------- Journal (reflections) ----------
+export async function getReflections(userId) {
   const { data, error } = await supabase
     .from("dharma_reflections")
-    .select("*, dharma_checkins(dharma_id, date, status, dharmas(title))")
+    .select("id, note, created_at, dharma_id, dharmas(title), dharma_checkins(date, dharmas(title))")
     .eq("user_id", userId)
     .order("created_at", { ascending: false });
   if (error) throw error;
-  return data;
+  return data.map((r) => ({
+    ...r,
+    vowTitle: r.dharmas?.title || r.dharma_checkins?.dharmas?.title || null,
+  }));
+}
+
+export async function addReflection(userId, note, dharmaId = null, checkinId = null) {
+  const trimmed = (note || "").trim();
+  if (!trimmed) throw new Error("Write something to add a reflection.");
+  const { data, error } = await supabase
+    .from("dharma_reflections")
+    .insert({ user_id: userId, note: trimmed, dharma_id: dharmaId, checkin_id: checkinId })
+    .select("id, note, created_at, dharma_id, dharmas(title)")
+    .single();
+  if (error) throw error;
+  return { ...data, vowTitle: data.dharmas?.title || null };
+}
+
+export async function deleteReflection(id) {
+  const { error } = await supabase.from("dharma_reflections").delete().eq("id", id);
+  if (error) throw error;
 }
