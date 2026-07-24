@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { signIn, signUp, signInWithGoogle, signInWithMagicLink } from "../lib/api";
+import { signIn, signUp } from "../lib/api";
 import { Alert } from "../components/ui.jsx";
 
 export default function AuthScreen() {
@@ -10,7 +10,6 @@ export default function AuthScreen() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [checkEmail, setCheckEmail] = useState(false);
-  const [magicSent, setMagicSent] = useState(false);
 
   async function submit(e) {
     e.preventDefault();
@@ -23,23 +22,6 @@ export default function AuthScreen() {
       } else {
         await signIn(email, password);
       }
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function submitMagicLink() {
-    if (!email.trim()) {
-      setError("Enter your email first.");
-      return;
-    }
-    setError("");
-    setBusy(true);
-    try {
-      await signInWithMagicLink(email.trim());
-      setMagicSent(true);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -62,29 +44,14 @@ export default function AuthScreen() {
     );
   }
 
-  if (magicSent) {
-    return (
-      <Centered>
-        <p className="label" style={{ marginBottom: 12 }}>Almost there</p>
-        <h1 className="display" style={{ fontSize: 28, fontWeight: 500 }}>Check your email</h1>
-        <p style={{ color: "var(--ink-soft)", fontSize: 15, marginTop: 10 }}>
-          We sent a sign-in link to <strong>{email}</strong>. Open it on this device to continue.
-        </p>
-        <button className="btn-outline" style={{ marginTop: 24, width: "100%" }} onClick={() => setMagicSent(false)}>
-          Back to sign in
-        </button>
-      </Centered>
-    );
-  }
-
   return (
     <Centered>
       <p className="label" style={{ marginBottom: 12 }}>{mode === "signup" ? "Begin" : "Welcome back"}</p>
       <h1 className="display" style={{ fontSize: 34, fontWeight: 500, lineHeight: 1 }}>
-        Dharma <em style={{ color: "var(--sindoor)" }}>Charter</em>
+        Dharma
       </h1>
       <p style={{ color: "var(--ink-soft)", fontSize: 15, fontStyle: "italic", margin: "12px 0 28px" }}>
-        Vows you write once. Kept daily.
+        Vows you keep, one day at a time.
       </p>
 
       <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -98,21 +65,6 @@ export default function AuthScreen() {
           {mode === "signup" ? "Create account" : "Sign in"}
         </button>
       </form>
-
-      <div style={{ display: "flex", alignItems: "center", gap: 10, margin: "20px 0" }}>
-        <div style={{ flex: 1, height: 1, background: "var(--line)" }} />
-        <span className="mono" style={{ fontSize: 11, color: "var(--ink-soft)" }}>OR</span>
-        <div style={{ flex: 1, height: 1, background: "var(--line)" }} />
-      </div>
-
-      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-        <button className="btn-outline" onClick={signInWithGoogle}>
-          Continue with Google
-        </button>
-        <button className="btn-outline" disabled={busy} onClick={submitMagicLink}>
-          Email me a sign-in link
-        </button>
-      </div>
 
       <p style={{ textAlign: "center", marginTop: 24, fontSize: 14, color: "var(--ink-soft)" }}>
         {mode === "signup" ? "Already have an account?" : "New here?"}{" "}

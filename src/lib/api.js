@@ -22,19 +22,6 @@ export async function signIn(email, password) {
   return data;
 }
 
-export async function signInWithGoogle() {
-  const { error } = await supabase.auth.signInWithOAuth({ provider: "google" });
-  if (error) throw error;
-}
-
-export async function signInWithMagicLink(email) {
-  const { error } = await supabase.auth.signInWithOtp({
-    email,
-    options: { emailRedirectTo: window.location.origin },
-  });
-  if (error) throw error;
-}
-
 export async function signOut() {
   await supabase.auth.signOut();
 }
@@ -215,6 +202,19 @@ export async function markDone(userId, dharmaId, date, note = "") {
     await addReflection(userId, note.trim(), dharmaId, data.id);
   }
   return data;
+}
+
+// Which vows the user has already kept today — powers the "still to keep"
+// daily summary and the nav badge. Returns a Set of dharma ids.
+export async function getDoneToday(userId, date) {
+  const { data, error } = await supabase
+    .from("dharma_checkins")
+    .select("dharma_id")
+    .eq("user_id", userId)
+    .eq("date", date)
+    .eq("status", "done");
+  if (error) throw error;
+  return new Set(data.map((r) => r.dharma_id));
 }
 
 export async function undoCheckin(userId, dharmaId, date) {
